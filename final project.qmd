@@ -1,0 +1,367 @@
+---
+title: "Final project"
+format: pdf
+editor: visual
+---
+
+```{r}
+library(fpp3)
+```
+
+```{r}
+data("AirPassengers")
+
+airpassengers <- AirPassengers |>
+  as_tsibble()
+
+airpassengers
+```
+
+## Preprocessing & Data visualization
+
+```{r}
+airpassengers |>
+  autoplot(value) +
+  labs(
+    title = "The number of airline passengers",
+    x = "Year (Month)",
+    y = "Number of passengers"
+  )
+
+airpassengers |>
+  gg_season(value)
+
+airpassengers |>
+  gg_subseries(value)
+```
+
+The graph shows the increasing trend and multiplicative seasonality. The number of passengers increase during the horiday season, such as June, July, August, and December. On the other hand, the number of passengers relatively are low during off season. Since the variation of the data increases over time, **transformation** helps make the data additive effect.
+
+```{r}
+airpassengers |>
+  autoplot(log(value)) +
+  labs(
+    title = "The number of airline passengers (log)",
+    x = "Year (Month)",
+    y = "Number of passengers"
+  )
+
+airpassengers |>
+  gg_season(log(value))
+
+airpassengers |>
+  gg_subseries(log(value))
+```
+
+After transformation, the data looks like it became additive model.
+
+```{r}
+airpassengers |>
+  ACF(value) |>
+  autoplot()
+```
+
+This graph displays that the ACF decays over time. ACF increases at lag 12 again, it implies that the data has yearly seasonality. **Differencing** can be considered to perform.
+
+```{r}
+# diff <- airpassengers |>
+#   mutate(diff_value = difference(value))
+# 
+# diff |>
+#   autoplot(diff_value) +
+#   labs(title = "Differencing")
+# 
+# diff |>
+#   ACF(diff_value) |>
+#   autoplot() +
+#   labs(title = "Differencing ACF")
+
+
+# Differencing
+diff1 <- airpassengers |>
+  mutate(diff_value = difference(log(value)))
+
+diff1 |>
+  autoplot(diff_value) +
+  labs(title = "differencing")
+
+diff1 |>
+  ACF(diff_value) |>
+  autoplot() +
+  labs(title = "differencing ACF")
+
+# Seasonal differencing
+season_diff <- airpassengers |>
+  mutate(diff_value = difference(log(value), lag = 12))
+
+season_diff |>
+  autoplot(diff_value) +
+  labs(title = "Seasonal differencing")
+
+season_diff |>
+  ACF(diff_value) |>
+  autoplot() +
+  labs(title = "Seasonal differencing ACF")
+
+# Both differencing
+both_diff <- airpassengers |>
+  mutate(diff_value = difference(log(value), lag = 12)) |>
+  mutate(diff_value = difference(diff_value))
+
+both_diff |>
+  autoplot(diff_value) +
+  labs(title = "Both differencing")
+
+both_diff |>
+  ACF(diff_value) |>
+  autoplot() +
+  labs(title = "Both differencing ACF")
+
+
+# Second-order differencing
+diff2 <- airpassengers |>
+  mutate(diff_value = difference(log(value))) |>
+  mutate(diff_value = difference(diff_value))
+
+diff2 |>
+  autoplot(diff_value) +
+  labs(title = "Second differencing")
+
+diff2 |>
+  ACF(diff_value) |>
+  autoplot() +
+  labs(title = "Second differencing ACF")
+
+
+# Second-order seasonal differnecing
+both_diff2 <- airpassengers |>
+  mutate(diff_value = difference(log(value))) |>
+  mutate(diff_value = difference(diff_value)) |>
+  mutate(diff_value = difference(diff_value, lag = 12))
+
+both_diff2 |>
+  autoplot(diff_value) +
+  labs(title = "Second seasonal differencing")
+
+both_diff2 |>
+  ACF(diff_value) |>
+  autoplot() +
+  labs(title = "Second seasonal differencing ACF")
+
+```
+
+```{r}
+diff1 |>
+  features(diff_value, ljung_box, lag = 24)
+
+season_diff |>
+  features(diff_value, ljung_box, lag = 24)
+
+both_diff |>
+  features(diff_value, ljung_box, lag = 24)
+
+diff2 |>
+  features(diff_value, ljung_box, lag = 24)
+
+both_diff2 |>
+  features(diff_value, ljung_box, lag = 24)
+```
+
+After applied log transformation and differenced data, the data doesn't looks like that of a white noise series. The more differencing in both seasonal and double, the more the data will be removed. Differencing both seasonal and regular appears to be the best differencing result.
+
+We tried a different combination of differencing, but all of them don't look good. So we decided to perform unit root test to find an appropriate number of differencing. In this test, the null hypothesis is that the data are stationary, and we look for evidence that the null hypothesis is false. That is, we look for small p-value which is less than 0.05
+
+```{r}
+# Whether the differencing is required
+airpassengers |>
+  features(log(value), unitroot_kpss)
+
+# Whether the second differencing is required
+airpassengers |>
+  mutate(diff_value = difference(log(value))) |>
+  features(diff_value, unitroot_kpss)
+
+# How many differencing is required
+airpassengers |>
+  features(log(value), unitroot_ndiffs)
+```
+
+Since the p-value on the test for original logged data is 0.01 and the p-value after the differencing is 0.1, one difference is required to make the data stationary.
+
+```{r}
+# How many seasonal differencing is required
+airpassengers |>
+  features(log(value), unitroot_nsdiffs)
+
+# Whether the additional regular differencing is requried
+airpassengers |>
+  mutate(sdiff = difference(log(value), lag = 12)) |>
+  features(sdiff, list(unitroot_kpss, unitroot_ndiffs))
+```
+
+As far as I search, the seasonal differencing should be taken first prior to the regular differncing. And the test said that no additional differencing is required after the seasonal differencing. But it doesn't appear to be the stationary on a graph, and the p-value is not way too larger than 0.05. Additionally, the both differencing graph displays that the data looks like it is transformed to be the stationary. Therefore, we proceed to perform both differencing. And the both differencing is the only the differencing that records the p-value is not 0 on the Ljung Box test.
+
+```{r}
+diff_both <- airpassengers |>
+  mutate(bdiff = difference(log(value), lag = 12)) |>
+  mutate(bdiff = difference(bdiff))
+
+diff_both |>
+  autoplot(bdiff) +
+  labs(title = "Both differencing")
+
+diff_both |>
+  ACF(bdiff) |>
+  autoplot() +
+  labs(title = "Both differencing ACF")
+
+diff_both |>
+  features(bdiff, ljung_box, lag = 24)
+
+diff_both
+```
+
+## Data modeling
+
+### Regression models
+
+```{r}
+fit_reg <- airpassengers |>
+  model(TSLM(log(value) ~ trend() + season()))
+
+report(fit_reg)
+
+fit_reg |> gg_tsresiduals()
+
+augment(fit_reg) |>
+  features(.innov, ljung_box, lag = 12)
+
+fc_reg <- fit_reg |> forecast(h = "2 years")
+
+augment(fit_reg) |>
+  ggplot(aes(x = index)) +
+  geom_line(aes(y = value, colour = "Data")) +
+  geom_line(aes(y = .fitted, colour = "Fitted")) +
+  labs(
+    title = "TSLM fit on the original data",
+    x = "Year (Month)",
+    y = "Number of passengers",
+    colour = NULL
+  )
+
+fc_reg |>
+  autoplot(airpassengers) +
+  labs(
+    title = "TSLM forecast",
+    x = "Year (Month)",
+    y = "Number of passengers"
+  )
+```
+
+```{r}
+fourier <- airpassengers |>
+  model(TSLM(log(value) ~ trend() + fourier(K = 2)))
+
+report(fourier)
+
+fourier |> gg_tsresiduals()
+
+augment(fourier) |>
+  features(.innov, ljung_box, lag = 12)
+
+fc_fourier <- fourier |> forecast(h = "2 years")
+
+augment(fourier) |>
+  ggplot(aes(x = index)) +
+  geom_line(aes(y = value, colour = "Data")) +
+  geom_line(aes(y = .fitted, colour = "Fitted")) +
+  labs(
+    title = "TSLM fit on the original data",
+    x = "Year (Month)",
+    y = "Number of passengers",
+    colour = NULL
+  )
+
+fc_fourier |>
+  autoplot(airpassengers) +
+  labs(
+    title = "TSLM fourier forecast",
+    x = "Year (Month)",
+    y = "Number of passengers"
+  )
+```
+
+```{r}
+fit_reg <- airpassengers |>
+  model(
+    reg    = TSLM(log(value) ~ trend()  + season()),
+    fourier = TSLM(log(value) ~ trend() + fourier(K = 2))
+  )
+
+left_join(
+  glance(fit_reg) |> select(.model, adj_r_squared, AIC, AICc, BIC),
+  accuracy(fit_reg) |> select(.model, RMSE),
+  by = ".model"
+)
+```
+
+Looks like regression model with fourier series is the best model among them. Because it records lowest AIC, AICc, and BIC whereas the Adjusted R-Squared and RMSE is little bit off from the other 2 models. However, we prefer fewer terms in the model and it capture the shape of the time series really well.
+
+### Time Series Smoothing models
+
+```{r}
+fit_smooth <- airpassengers |>
+  model(
+    additive = ETS(log(value) ~ error("A") + trend("A") + season("A")),
+    auto = ETS(value)
+    )
+
+fit_smooth |>
+  select(additive) |>
+  report()
+
+fit_smooth |>
+  select(auto) |>
+  report()
+
+fc_smooth <- fit_smooth |> forecast(h = "2 years")
+
+augment(fit_smooth) |>
+  ggplot(aes(x = index)) +
+  geom_line(aes(y = value), colour = "grey50") +
+  geom_line(aes(y = .fitted, colour = .model)) +
+  labs(
+    title = "ETS fitted values",
+    x = "Year (Month)",
+    y = "Number of passengers",
+    colour = NULL
+  )
+
+fc_smooth |>
+  autoplot(airpassengers, level = NULL) +
+  labs(title = "ETS forecasts", x = "Year (Month)", y = "Number of passengers")
+
+left_join(
+  glance(fit_smooth) |> select(.model, AIC, AICc, BIC),
+  accuracy(fit_smooth) |> select(.model, RMSE),
+  by = ".model"
+)
+```
+
+The additive model overwhelmingly performs better than the auto selected model on all metrics except for RMSE. Also additive model looks like it captures the variation of the number of passengers in each year.
+
+### ARIMA models
+
+Since we have already settled on one seasonal and one regular difference, so d = 1 and D = 1.
+
+```{r}
+diff_both |>
+  gg_tsdisplay(bdiff, plot_type = "partial")
+
+
+
+```
+
+ACF has spikes up to 2 and PACF has also spikes up to lag 2. So we try to model pdq(2, 1, 2)
+
+### Dynamic Regression models (optional)
