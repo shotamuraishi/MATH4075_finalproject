@@ -229,26 +229,26 @@ fit_reg1 |> gg_tsresiduals()
 augment(fit_reg1) |>
   features(.innov, ljung_box, lag = 12)
 
-fc_reg1 <- fit_reg1 |> forecast(h = "2 years")
+# fc_reg1 <- fit_reg1 |> forecast(h = "2 years")
 
 augment(fit_reg1) |>
   ggplot(aes(x = index)) +
   geom_line(aes(y = value, colour = "Data")) +
   geom_line(aes(y = .fitted, colour = "Fitted")) +
   labs(
-    title = "TSLM fit on the original data",
+    title = "TSLM trend (reg1)",
     x = "Year (Month)",
     y = "Number of passengers",
     colour = NULL
   )
 
-fc_reg1 |>
-  autoplot(airpassengers) +
-  labs(
-    title = "TSLM forecast",
-    x = "Year (Month)",
-    y = "Number of passengers"
-  )
+# fc_reg1 |>
+#   autoplot(airpassengers) +
+#   labs(
+#     title = "TSLM trend forecast",
+#     x = "Year (Month)",
+#     y = "Number of passengers"
+#   )
 ```
 
 ```{r}
@@ -262,26 +262,26 @@ fit_reg2 |> gg_tsresiduals()
 augment(fit_reg2) |>
   features(.innov, ljung_box, lag = 12)
 
-fc_reg2 <- fit_reg2 |> forecast(h = "2 years")
+# fc_reg2 <- fit_reg2 |> forecast(h = "2 years")
 
 augment(fit_reg2) |>
   ggplot(aes(x = index)) +
   geom_line(aes(y = value, colour = "Data")) +
   geom_line(aes(y = .fitted, colour = "Fitted")) +
   labs(
-    title = "TSLM fit on the original data",
+    title = "TSLM trend + season (reg2)",
     x = "Year (Month)",
     y = "Number of passengers",
     colour = NULL
   )
 
-fc_reg2 |>
-  autoplot(airpassengers) +
-  labs(
-    title = "TSLM forecast",
-    x = "Year (Month)",
-    y = "Number of passengers"
-  )
+# fc_reg2 |>
+#   autoplot(airpassengers) +
+#   labs(
+#     title = "TSLM trend + season forecast",
+#     x = "Year (Month)",
+#     y = "Number of passengers"
+#   )
 ```
 
 ```{r}
@@ -295,26 +295,26 @@ fourier |> gg_tsresiduals()
 augment(fourier) |>
   features(.innov, ljung_box, lag = 12)
 
-fc_fourier <- fourier |> forecast(h = "2 years")
+# fc_fourier <- fourier |> forecast(h = "2 years")
 
 augment(fourier) |>
   ggplot(aes(x = index)) +
   geom_line(aes(y = value, colour = "Data")) +
   geom_line(aes(y = .fitted, colour = "Fitted")) +
   labs(
-    title = "TSLM fit on the original data",
+    title = "TSLM trend + fourier(K = 2) (fourier)",
     x = "Year (Month)",
     y = "Number of passengers",
     colour = NULL
   )
 
-fc_fourier |>
-  autoplot(airpassengers) +
-  labs(
-    title = "TSLM fourier forecast",
-    x = "Year (Month)",
-    y = "Number of passengers"
-  )
+# fc_fourier |>
+#   autoplot(airpassengers) +
+#   labs(
+#     title = "TSLM trend + fourier(K = 2) forecast",
+#     x = "Year (Month)",
+#     y = "Number of passengers"
+#   )
 ```
 
 ```{r}
@@ -369,7 +369,7 @@ augment(fit_smooth) |>
   features(.innov, ljung_box, lag = 24)
 
 # Forecast
-fc_smooth <- fit_smooth |> forecast(h = "2 years")
+# fc_smooth <- fit_smooth |> forecast(h = "2 years")
 
 augment(fit_smooth) |>
   ggplot(aes(x = index)) +
@@ -440,12 +440,12 @@ fit_arima |>
 fit_arima |>
   select(acf) |>
   gg_tsresiduals(lag = 36) +
-  labs(title = "Based off ACF")
+  labs(title = "Based on ACF")
 
 fit_arima |>
   select(pacf) |>
   gg_tsresiduals(lag = 36) +
-  labs(title = "Based off PACF")
+  labs(title = "Based on PACF")
 
 
 augment(fit_arima) |>
@@ -473,9 +473,20 @@ augment(fit_arima) |>
   filter(.model == "acf") |>
   features(.innov, ljung_box, lag = 24)
 
-forecast(fit_arima, h = "2 years") |>
-  filter(.model == "acf") |>
-  autoplot(airpassengers)
+augment(fit_arima) |>
+  ggplot(aes(x = index)) +
+  geom_line(aes(y = value), colour = "grey50") +
+  geom_line(aes(y = .fitted, colour = .model)) +
+  labs(
+    title = "ETS fitted values",
+    x = "Year (Month)",
+    y = "Number of passengers",
+    colour = NULL
+  )
+
+# forecast(fit_arima, h = "2 years") |>
+#   filter(.model == "acf") |>
+#   autoplot(airpassengers)
 ```
 
 We first let the algorithm select all of the orders. It chose ARIMA(2,0,0)(0,1,1)$_{12}$ with drift, which uses no regular difference, so its AICc cannot be compared with models that have $d = 1$. The unit root tests support $D = 1$, and we judged from the plots that a regular difference is also needed, so we fixed $d = 1$ and $D = 1$ and let the algorithm choose the remaining orders. It selected ARIMA(0,1,1)(0,1,1)$_{12}$, the same model suggested by the ACF. This model has a lower AICc (-483) than the PACF-based model, ARIMA(1,1,0)(1,1,0)$_{12}$ (-473), so we select it.
