@@ -479,3 +479,106 @@ forecast(fit_arima, h = "2 years") |>
 ```
 
 We first let the algorithm select all of the orders. It chose ARIMA(2,0,0)(0,1,1)$_{12}$ with drift, which uses no regular difference, so its AICc cannot be compared with models that have $d = 1$. The unit root tests support $D = 1$, and we judged from the plots that a regular difference is also needed, so we fixed $d = 1$ and $D = 1$ and let the algorithm choose the remaining orders. It selected ARIMA(0,1,1)(0,1,1)$_{12}$, the same model suggested by the ACF. This model has a lower AICc (-483) than the PACF-based model, ARIMA(1,1,0)(1,1,0)$_{12}$ (-473), so we select it.
+
+## Model comparison and selection
+
+We now have one best model from each family: the regression with trend and Fourier terms, the automatically selected ETS model, and ARIMA(0,1,1)(0,1,1)\$\_{12}\$. AICc cannot be compared across different families of models, so we compare them on test data. We train on January 1949 to December 1958 and test on the last two years (1959--1960). A seasonal naive model is added as a benchmark.
+
+### Training and test data
+
+```{r}
+train <- airpassengers |>
+  filter_index(. ~ "1958 Dec")
+
+fit_train <- train |>
+  model(
+    regression = TSLM(log(value) ~ trend() + fourier(K = 2)),
+    ets = ETS(log(value) ~ error("M") + trend("A") + season("M")),
+    arima = ARIMA(log(value) ~ pdq(0, 1, 1) + PDQ(0, 1, 1)),
+    snaive = SNAIVE(value)
+  )
+
+fc_test <- fit_train |>
+  forecast(h = "2 years")
+```
+
+### Test set accuracy
+
+```{r}
+fc_test |>
+  accuracy(airpassengers) |>
+  select(.model, RMSE, MAE, MAPE) |>
+  arrange(RMSE)
+
+# Forecasts against the test data
+fc_test |>
+  autoplot(airpassengers |> filter_index("1956 Jan" ~ .), level = NULL) +
+  labs(
+    title = "Test set forecasts",
+    x = "Year (Month)",
+    y = "Number of passengers"
+  )
+```
+
+On the test data, the ETS model has the lowest RMSE (18.62), MAE (15.30) and MAPE (3.39%), followed by the ARIMA model (RMSE 40.59) and the regression model (RMSE 49.62). All three models are better than the seasonal naive benchmark (RMSE 76.99), so each of them captures the trend and the seasonality. The plot shows the same result: the ETS forecasts are closest to the actual data, the regression forecasts are too high at the summer peaks, and the ARIMA forecasts are too low.
+
+### Model Assumptions
+
+The models assume that the residuals are uncorrelated, have mean zero and constant variance, and are approximately normal. Normality is only needed for the prediction intervals. We check these on the training fits.
+
+```{r}
+fit_train |>
+  select(regression) |>
+  gg_tsresiduals(lag_max = 36)
+
+fit_train |>
+  select(ets) |>
+  gg_tsresiduals(lag_max = 36)
+
+fit_train |>
+  select(arima) |>
+  gg_tsresiduals(lag_max = 36)
+
+# Ljung-Box tests (for ARIMA, dof = 2 for the two MA parameters)
+augment(fit_train) |>
+  filter(.model %in% c("regression", "ets")) |>
+  features(.innov, ljung_box, lag = 24)
+
+augment(fit_train) |>
+  filter(.model == "arima") |>
+  features(.innov, ljung_box, lag = 24, dof = 2)
+```
+
+The regression model has a Ljung-Box p-value of 1.1e-16, so there is significant autocorrelation left in its residuals, and its ACF has many spikes outside the blue bounds. The independent-errors assumption is violated, and its prediction intervals would not be reliable. The ETS model has p = 0.132 and the ARIMA model has p = 0.562. Both are above 0.05, so we do not reject white noise and their residuals behave like white noise. The ARIMA model also relies on the series being stationary after one regular and one seasonal difference, which the KPSS tests supported.
+
+### Final Model
+
+We choose ETS(M,A,M) as the final model. It has the lowest test set error by a wide margin (RMSE 18.62 compared with 40.59 for ARIMA), and its residuals pass the Ljung-Box test (p = 0.132). ARIMA(0,1,1)(0,1,1)$_{12}$ also has white-noise residuals (p = 0.562), but its forecasts are less accurate, so it is our second-best model. When the ETS model is fitted to all of the data, its residuals show some autocorrelation (p = 0.005), so its prediction intervals should be interpreted with some caution. We refit the ETS model on the full data and forecast the next two years.
+
+```{r}
+final_fit <- airpassengers |>
+  model(final = ETS(log(value) ~ error("M") + trend("A") + season("M")))
+
+report(final_fit)
+
+final_fc <- final_fit |>
+  forecast(h = "2 years")
+
+final_fc |>
+  autoplot(airpassengers) +
+  labs(
+    title = "Two-year forecast of the number of airline passengers",
+    x = "Year (Month)",
+    y = "Number of passengers"
+  )
+
+# Point forecasts and 95% prediction intervals
+final_fc |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  select(index, .mean, `95%_lower`, `95%_upper`) |>
+  print(n = 24)
+```
+
+The number of airline passengers has a strong upward trend and a yearly seasonal pattern, with peaks in the summer months. Because the seasonal swings grow with the level of the series, we modelled the log of the data. We compared regression, exponential smoothing and ARIMA models using two years of test data, and the ETS(M,A,M) model gave the most accurate forecasts (RMSE 18.6, compared with 40.6 for ARIMA and 49.6 for regression). Its forecasts show that the number of passengers will keep growing and that the summer peak will reach about 757 passengers in August 1962, up from about 673 in August 1961, with a 95% prediction interval of 589 to 958 for August 1962. The prediction intervals become wider the further ahead we forecast, so the long-range forecasts are less certain. These forecasts assume that the trend and seasonal pattern continue as in the past.
