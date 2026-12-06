@@ -593,3 +593,187 @@ final_fc |>
 ```
 
 The number of airline passengers has a strong upward trend and a yearly seasonal pattern, with peaks in the summer months. Because the seasonal swings grow with the level of the series, we modelled the log of the data. We compared regression, exponential smoothing and ARIMA models using two years of test data, and the ETS(M,A,M) model gave the most accurate forecasts (RMSE 18.6, compared with 40.6 for ARIMA and 49.6 for regression). Its forecasts show that the number of passengers will keep growing and that the summer peak will reach about 757 passengers in August 1962, up from about 673 in August 1961, with a 95% prediction interval of 589 to 958 for August 1962. The prediction intervals become wider the further ahead we forecast, so the long-range forecasts are less certain. These forecasts assume that the trend and seasonal pattern continue as in the past.
+
+### Theoretical Component: ARIMA(1,0,2)
+
+In this section we derive the equations for estimating the coefficients of an ARIMA(1,0,2) model, give the formula for each coefficient, derive the distribution of the forecasts, and describe how the same process works for a general ARIMA model. Notation follows *Forecasting: Principles and Practice* (fpp3), Chapter 9.
+
+### The model
+
+ARIMA(1,0,2) has one autoregressive term ($p = 1$), no differencing ($d = 0$) and two moving-average terms ($q = 2$), so it is an ARMA(1,2) model:
+
+$$y_t = c + \phi\, y_{t-1} + \varepsilon_t + \theta_1 \varepsilon_{t-1} + \theta_2 \varepsilon_{t-2},
+\qquad \varepsilon_t \overset{iid}{\sim} N(0, \sigma^2).$$
+
+In backshift notation, with $B y_t = y_{t-1}$:
+
+$$(1 - \phi B)\, y_t = c + (1 + \theta_1 B + \theta_2 B^2)\, \varepsilon_t .$$
+
+| Symbol               | Meaning                                         |
+|----------------------|-------------------------------------------------|
+| $y_t$                | value of the series at time $t$                 |
+| $c$                  | constant; the mean is $\mu = c/(1-\phi)$        |
+| $\phi$               | AR coefficient: weight on $y_{t-1}$             |
+| $\theta_1, \theta_2$ | MA coefficients: weights on the last two shocks |
+| $\varepsilon_t$      | random shock at time $t$                        |
+| $\sigma^2$           | variance of the shocks                          |
+| $B$                  | backshift operator                              |
+
+There are five parameters to estimate: $c, \phi, \theta_1, \theta_2$ and $\sigma^2$. The differencing order $d = 0$ is fixed in advance, so the "I" part adds no parameters. We assume:
+
+- **Stationarity:** $|\phi| < 1$, so the mean and variance are constant over time.
+- **Invertibility:** $\theta_2 > -1$, $\theta_1 + \theta_2 > -1$ and $\theta_2 - \theta_1 > -1$, so the unobserved shocks can be recovered from the data.
+
+### Estimating the coefficients: conditional least squares (CLS)
+
+**Step 1: Rebuild the errors.** The shocks are not observed, so we rearrange the model for $\varepsilon_t$:
+
+$$\varepsilon_t = y_t - c - \phi\, y_{t-1} - \theta_1 \varepsilon_{t-1} - \theta_2 \varepsilon_{t-2}.$$
+
+We condition on $y_1$ and set the unknown pre-sample shocks to zero, $\varepsilon_1 = \varepsilon_0 = 0$, then compute $\varepsilon_2, \dots, \varepsilon_n$ recursively.
+
+**Step 2: Objective.** Choose $\beta = (c, \phi, \theta_1, \theta_2)$ to minimise the sum of squared errors:
+
+$$S(\beta) = \sum_{t=2}^{n} \varepsilon_t(\beta)^2, \qquad \hat\beta = \arg\min_{\beta} S(\beta).$$
+
+**Step 3: Normal equations.** Setting the derivatives to zero:
+
+$$\frac{\partial S}{\partial \beta_j} = 2 \sum_t \varepsilon_t \frac{\partial \varepsilon_t}{\partial \beta_j} = 0,
+\qquad \beta_j \in \{c, \phi, \theta_1, \theta_2\}.$$
+
+**Step 4: Closed form for** $\phi$, $c$ and $\mu$ (with $\theta$ fixed). Filter the constant, $y_t$ and $y_{t-1}$ through $\theta(B)$, each starting at zero:
+
+$$a_t = 1 - \theta_1 a_{t-1} - \theta_2 a_{t-2}, \qquad
+u_t = y_t - \theta_1 u_{t-1} - \theta_2 u_{t-2}, \qquad
+v_t = y_{t-1} - \theta_1 v_{t-1} - \theta_2 v_{t-2}.$$
+
+Because the filter is linear, the error becomes $\varepsilon_t = u_t - c\, a_t - \phi\, v_t$, which is linear in $c$ and $\phi$. The normal equations for $c$ and $\phi$ are
+
+$$\sum_t a_t \varepsilon_t = 0, \qquad \sum_t v_t \varepsilon_t = 0 .$$
+
+After the start-up period $a_t$ settles at $\bar a = 1/(1+\theta_1+\theta_2)$. Dividing the first equation by $n$ gives $c\,\bar a = \bar u - \phi\, \bar v$. Substituting into the second equation and solving gives
+
+$$\hat\phi = \frac{\sum_t (u_t - \bar u)(v_t - \bar v)}{\sum_t (v_t - \bar v)^2}, \qquad
+\hat c = (1 + \theta_1 + \theta_2)(\bar u - \hat\phi\, \bar v), \qquad
+\hat\mu = \frac{\hat c}{1 - \hat\phi}.$$
+
+As a check, when $\theta_1 = \theta_2 = 0$ we get $u_t = y_t$ and $v_t = y_{t-1}$, and $\hat\phi$ is the usual AR(1) least-squares estimator.
+
+**Step 5:** $\theta_1$ and $\theta_2$ (iterative). There is no closed form for $\theta$, because $\varepsilon_t$ contains $\theta_1 \varepsilon_{t-1}$, which contains $\theta_1 \varepsilon_{t-2}$, and so on. Differentiating the error recursion gives, for example,
+
+$$\frac{\partial \varepsilon_t}{\partial \theta_1} = -\varepsilon_{t-1} - \theta_1 \frac{\partial \varepsilon_{t-1}}{\partial \theta_1} - \theta_2 \frac{\partial \varepsilon_{t-2}}{\partial \theta_1}.$$
+
+With $X_t = -\partial \varepsilon_t / \partial \beta$, we linearise around the current guess and solve a least-squares step (Gauss–Newton):
+
+$$\beta^{(k+1)} = \beta^{(k)} + \Big(\sum_t X_t X_t'\Big)^{-1} \sum_t X_t\, \varepsilon_t\big(\beta^{(k)}\big),$$
+
+starting from $\theta_1 = \theta_2 = 0$ and repeating until $\beta$ stops changing.
+
+**Step 6: Noise variance and standard errors.**
+
+$$\hat\sigma^2 = \frac{1}{n - 5} \sum_t \hat\varepsilon_t^2, \qquad
+\widehat{\mathrm{Var}}(\hat\beta) = \hat\sigma^2 \Big(\sum_t X_t X_t'\Big)^{-1}.$$
+
+| Coefficient | Estimator | Type |
+|-----------------------------------|------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------|
+| $\phi$ | $\sum_t (u_t-\bar u)(v_t-\bar v) / \sum_t (v_t-\bar v)^2$ | closed form (given $\theta$) |
+| $c$ | $(1+\theta_1+\theta_2)(\bar u - \hat\phi \bar v)$ | closed form (given $\theta$) |
+| $\mu$ | $\hat c / (1-\hat\phi)$ | closed form |
+| $\theta_1, \theta_2$ | minimise $\sum_t \varepsilon_t^2$ by Gauss–Newton | iterative |
+| $\sigma^2$ | $\sum_t \hat\varepsilon_t^2 / (n-5)$ | closed form |
+
+### Estimating the coefficients: maximum likelihood (MLE)
+
+Maximum likelihood uses the exact normal likelihood of all $n$ observations instead of setting the early shocks to zero. Let $\hat y_t$ be the one-step prediction of $y_t$ from $y_1, \dots, y_{t-1}$, and $\sigma^2 r_{t-1}$ its error variance (both from the Kalman filter). The log-likelihood is
+
+$$\ell(\beta, \sigma^2) = -\frac{n}{2}\log(2\pi\sigma^2) - \frac{1}{2}\sum_t \log r_{t-1} - \frac{1}{2\sigma^2}\sum_t \frac{(y_t - \hat y_t)^2}{r_{t-1}}.$$
+
+Setting $\partial \ell / \partial \sigma^2 = 0$:
+
+$$-\frac{n}{2\sigma^2} + \frac{1}{2\sigma^4}\sum_t \frac{(y_t - \hat y_t)^2}{r_{t-1}} = 0
+\quad\Longrightarrow\quad
+\hat\sigma^2 = \frac{1}{n}\sum_t \frac{(y_t - \hat y_t)^2}{r_{t-1}}.$$
+
+Substituting back gives the profile likelihood in $\beta$ only:
+
+$$\ell^*(\beta) = -\frac{n}{2}\log \hat\sigma^2(\beta) - \frac{1}{2}\sum_t \log r_{t-1} + \text{const}.$$
+
+This has no closed-form maximum, so it is maximised numerically, starting from the CLS estimates. R's `arima()` does this by default (`method = "CSS-ML"`). For a stationary, invertible model $r_t \to 1$, so in large samples maximising $\ell^*$ is the same as minimising $\sum_t (y_t - \hat y_t)^2$: **MLE and CLS agree**. The estimates are approximately normal,
+
+$$\sqrt{n}\,(\hat\beta - \beta) \xrightarrow{d} N\big(0,\ \sigma^2 \Omega^{-1}\big),$$
+
+which gives the standard errors reported by R. The maximised likelihood also gives the AICc used for model selection; with 5 parameters,
+
+$$\text{AICc} = -2\log L + 2(5) + \frac{2(5)(6)}{n - 5 - 1}.$$
+
+### Distribution of the forecast
+
+**Forecast equations.** Write the model at time $n+h$, set future shocks to zero and replace past shocks by residuals $e_t$:
+
+$$\begin{aligned}
+\hat y_{n+1|n} &= c + \phi\, y_n + \theta_1 e_n + \theta_2 e_{n-1},\\
+\hat y_{n+2|n} &= c + \phi\, \hat y_{n+1|n} + \theta_2 e_n,\\
+\hat y_{n+h|n} &= c + \phi\, \hat y_{n+h-1|n}, \qquad h \ge 3.
+\end{aligned}$$
+
+After two steps the MA terms drop out and the forecast decays to $\mu$.
+
+$\psi$-weights. Since the model is stationary, it can be written as a weighted sum of past shocks, $y_t = \mu + \sum_{j=0}^{\infty} \psi_j \varepsilon_{t-j}$, where $\psi(B) = \theta(B)/\phi(B)$. Multiplying out
+
+$$(1 - \phi B)(1 + \psi_1 B + \psi_2 B^2 + \cdots) = 1 + \theta_1 B + \theta_2 B^2$$
+
+and matching powers of $B$ gives
+
+$$\psi_0 = 1, \qquad \psi_1 = \phi + \theta_1, \qquad \psi_2 = \phi\,\psi_1 + \theta_2, \qquad \psi_j = \phi\, \psi_{j-1} \;\; (j \ge 3).$$
+
+**Deriving the distribution.** Split the sum at the forecast origin $n$:
+
+$$y_{n+h} = \underbrace{\mu + \sum_{j \ge h} \psi_j \varepsilon_{n+h-j}}_{\hat y_{n+h|n}\ \text{(known at time } n)}
++ \underbrace{\sum_{j=0}^{h-1} \psi_j \varepsilon_{n+h-j}}_{e_{n+h|n}\ \text{(future shocks)}} .$$
+
+The future shocks are independent $N(0, \sigma^2)$, so the forecast error has
+
+$$E[e_{n+h|n}] = 0, \qquad \mathrm{Var}(e_{n+h|n}) = \sigma^2 \sum_{j=0}^{h-1} \psi_j^2 = v_h .$$
+
+A linear combination of independent normal variables is normal, so
+
+$$y_{n+h} \mid y_1, \dots, y_n \;\sim\; N\!\left(\hat y_{n+h|n},\ \sigma^2 \sum_{j=0}^{h-1} \psi_j^2\right),$$
+
+and the 95% prediction interval is
+
+$$\hat y_{n+h|n} \pm 1.96 \sqrt{v_h}.$$
+
+For ARIMA(1,0,2) the variance has a closed form:
+
+$$v_1 = \sigma^2, \qquad v_2 = \sigma^2(1 + \psi_1^2), \qquad
+v_h = \sigma^2\left[1 + \psi_1^2 + \psi_2^2\,\frac{1 - \phi^{2(h-2)}}{1 - \phi^2}\right] \;\; (h \ge 3),$$
+
+which converges to $\mathrm{Var}(y_t)$ as $h \to \infty$. The intervals widen for a few steps and then level off, because the model is stationary. These intervals assume uncorrelated normal residuals and treat the estimated parameters as known, so in practice they can be slightly too narrow.
+
+### General ARIMA(p,d,q)
+
+The general model is
+
+$$\phi(B)\,(1 - B)^d\, y_t = c + \theta(B)\, \varepsilon_t .$$
+
+The same process applies:
+
+1.  **Difference:** $w_t = (1 - B)^d y_t$ is a stationary ARMA($p$,$q$). Choose $d$ first (e.g. KPSS tests), then $p$ and $q$ by AICc.
+2.  **Estimate:** apply CLS to $w_t$ (starting from $\theta = 0$, which is an OLS AR($p$) regression), then maximise the exact likelihood with the Kalman filter.
+3.  **Forecast distribution:** with $\phi^*(B) = \phi(B)(1-B)^d$, the $\psi$-weights come from matching powers of $B$ in $\phi^*(B)\psi(B) = \theta(B)$:
+
+$$\psi_j = \theta_j + \sum_{i=1}^{\min(j,\,p+d)} \phi^*_i\, \psi_{j-i}, \qquad \theta_j = 0 \text{ for } j > q,$$
+
+and the forecast is again $N\big(\hat y_{n+h|n},\ \sigma^2 \sum_{j=0}^{h-1}\psi_j^2\big)$.
+
+The key difference is the forecast variance. When $d = 0$ the $\psi_j$ shrink and the variance levels off. When $d \ge 1$ the $\psi_j$ do not shrink, so the variance grows without limit (for a random walk, $v_h = h\sigma^2$) and the intervals keep widening. A seasonal ARIMA($p,d,q$)($P,D,Q$)$_m$ works the same way after multiplying in $\Phi(B^m)$, $\Theta(B^m)$ and $(1 - B^m)^D$.
+
+### Checking the formulas by simulation (optional)
+
+The chunk below simulates an ARIMA(1,0,2) with known parameters, fits it, and checks that R's forecast standard errors match the $\psi$-weight formula.
+
+### References
+
+Brockwell, P. J., & Davis, R. A. (2016). \*Introduction to time series and forecasting\* (3rd ed.). Springer.
+
+Hyndman, R. J., & Athanasopoulos, G. (2021). \*Forecasting: Principles and practice\* (3rd ed.). OTexts. \<https://otexts.com/fpp3/\> (Chapter 9: ARIMA models.)
